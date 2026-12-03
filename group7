@@ -1,0 +1,89 @@
+// ==========================================
+// โค้ดเครื่องรดน้ำอัตโนมัติ ESP32
+// ==========================================
+
+// 1. กำหนดขา Pin (ต่อสายตามนี้)
+const int SENSOR_PIN = 34; // ขา AO ของเซนเซอร์ความชื้น
+const int RELAY_PIN  = 26; // ขา IN ของรีเลย์
+
+// 2. ค่า Calibrate เซนเซอร์ (ปรับแก้ทีหลังได้)
+const int AIR_VALUE   = 3200; // ค่าตอนแห้งสนิท = 0%
+const int WATER_VALUE = 1400; // ค่าตอนจุ่มน้ำ = 100%
+
+// 3. ตั้งค่าเกณฑ์ความชื้น (%)
+const int START_WATER_PERCENT = 35; // ต่ำกว่า 35% ให้เริ่มรดน้ำ
+const int STOP_WATER_PERCENT  = 70; // ถึง 70% ให้หยุดรดน้ำ
+
+// 4. ตั้งค่าเวลาความปลอดภัย
+const unsigned long MAX_PUMP_TIME = 8000;  // รดน้ำนานสุดไม่เกิน 8 วินาที
+const unsigned long WAIT_TIME     = 30000; // พักรอ 30 วินาทีให้น้ำซึมลงดิน
+
+// สถานะรีเลย์ (Active LOW)
+const int RELAY_ON  = LOW;
+const int RELAY_OFF = HIGH;
+
+// ฟังก์ชันอ่านค่าเฉลี่ยจากเซนเซอร์
+int readSensorAverage() {
+  long sum = 0;
+  for (int i = 0; i < 10; i++) {
+    sum += analogRead(SENSOR_PIN);
+    delay(15);
+  }
+  return sum / 10;
+}
+
+// ฟังก์ชันสั่งเปิด-ปิดปั๊มน้ำ
+void runWaterPump() {
+  unsigned long startTime = millis();
+  digitalWrite(RELAY_PIN, RELAY_ON); // เปิดปั๊ม
+
+  while (true) {
+    int currentRaw = readSensorAverage();
+    int currentPercent = constrain(map(currentRaw, AIR_VALUE, WATER_VALUE, 0, 100), 0, 100);
+
+    if (currentPercent >= STOP_WATER_PERCENT) {
+      Serial.println(">> ความชื้นถึงเป้าหมายแล้ว ปิดปั๊ม");
+      break;
+    }
+
+    if (millis() - startTime >= MAX_PUMP_TIME) {
+      Serial.println(">> ครบเวลาสูงสุด (8 วินาที) ตัดการทำงานปั๊ม");
+      break;
+    }
+
+    delay(200);
+  }
+
+  digitalWrite(RELAY_PIN, RELAY_OFF); // ปิดปั๊ม
+}
+
+void setup() {
+  Serial.begin(115200);
+  pinMode(SENSOR_PIN, INPUT);
+  pinMode(RELAY_PIN, OUTPUT);
+  
+  digitalWrite(RELAY_PIN, RELAY_OFF); // ปิดปั๊มไว้ก่อนเสมอ
+  Serial.println("=== ระบบรดน้ำอัตโนมัติ ESP32 พร้อมทำงาน ===");
+  delay(1000);
+}
+
+void loop() {
+  int rawValue = readSensorAverage();
+  int moisturePercent = constrain(map(rawValue, AIR_VALUE, WATER_VALUE, 0, 100), 0, 100);
+
+  Serial.print("ค่าดิบ: ");
+  Serial.print(rawValue);
+  Serial.print(" | ความชื้น: ");
+  Serial.print(moisturePercent);
+  Serial.println("%");
+
+  if (moisturePercent < START_WATER_PERCENT) {
+    Serial.println(">> ดินแห้ง! เริ่มรดน้ำ...");
+    runWaterPump();
+    
+    Serial.println(">> รอให้น้ำซึมลงดิน 30 วินาที...");
+    delay(WAIT_TIME);
+  }
+
+  delay(2000);
+}
